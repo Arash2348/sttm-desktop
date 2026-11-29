@@ -14,7 +14,10 @@ the clip lists and the follower setting ("X3") used in the Nov 28-29 Sravaani v2
 
 ## Setup (once)
 
-1. Node 18. In this checkout: `npm install` (the benchmark runs the app's real Voice-Follow component headless).
+1. Node 18 or 20 (the Nov 28-29 numbers were made with Node 18.20.8 on an arm64 Mac). In this checkout: `npm ci`
+   (the benchmark runs the app's real Voice-Follow component headless, under plain Node, not Electron). If `realm`,
+   `better-sqlite3` or `onnxruntime-node` fails to load, rebuild it for your Node:
+   `npm rebuild realm better-sqlite3 --build-from-source`.
 2. The Gurbani database: install and open SikhiToTheMax once, so its database is in the app's user-data folder
    (or point `VF_BANIDB_USER_DATA` at a folder holding it). The tools open it read-only.
 3. The recordings: clone the private dataset `khalisfoundation/GurbaniAutopilotBench` from Hugging Face to
@@ -24,6 +27,12 @@ the clip lists and the follower setting ("X3") used in the Nov 28-29 Sravaani v2
    A clip whose audio is not found is listed as "not run" in the scorecard, never scored silently.
 4. A model pack: a folder with `model.json` (`{"name":..,"onnx":"model.onnx","tokenizer":"tokenizer.model","blank":512}`),
    the onnx and the tokenizer. `research/model-bench/MODEL-GUIDE.md` has the details.
+5. Only for `app` runs (the shipped model): the tools read the model the app downloads, at
+   `<SikhiToTheMax user data>/voice-follow/model.int8.onnx` (turn Voice Follow on once in the app so it downloads), or
+   set `MODEL=<path to that onnx>`.
+
+Not needed: Azure or any token other than Hugging Face read access. `run.sh` records model output locally
+(`VF_FILL_LOCAL=1`) and never uploads.
 
 ## Run
 
@@ -47,6 +56,19 @@ seconds. Scorecards land in `~/gab-runs/<label>/<set>/scorecard.json` and `.md`;
 
 Numbers depend a little on the CPU that recorded the model output (arm64 Mac and x86 differ in a small share of
 frames), so compare two models or settings only on outputs recorded on the same machine.
+
+The app build here predates the Gurbani-exact comparing change (PR #2317) on `experimental-release`; it is kept as is
+so your numbers line up with ours. A kit on the current `experimental-release` will follow on a new branch once
+re-measured; this branch stays.
+
+## If something fails
+
+| message | cause |
+|---|---|
+| `Cannot find module .../node_modules/realm` | `npm ci` not run in this checkout (or set `VF_NODE_MODULES` to a `node_modules` that has the app's dependencies) |
+| scorecard INCOMPLETE, clips "not run" | audio not found: check `python3 gab-kit/link-clips.py` output and `VF_CLIPS` |
+| `app` run cannot find the model | see Setup 5 |
+| database not found | see Setup 2 (`VF_BANIDB_USER_DATA`) |
 
 ## Rules of the benchmark
 
