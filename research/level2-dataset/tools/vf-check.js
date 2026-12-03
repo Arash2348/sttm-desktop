@@ -492,13 +492,13 @@ async function check() {
   if (flag('plan')) return;
   if (!jobs.length) { say('nothing to run'); return; }
 
-  // reuse saved replays of an unchanged, committed app tree (same harness, model, codec)
+  // reuse saved replays of an unchanged, committed app tree (same harness, model, codec, follower knobs VF_SW_CFG)
   const hk = harnessKey();
   // scorers + suite definitions also key the stored metrics
   const scoreKey = sha1([hk, ...['vf-suites.js', 'rescore.js', 'bani-aware.js', 'paath-score.js', 'aarti-score.js', 'khalis-arbiter.js', 'renton-score.js', 'nw-score.js', 'sangat-score.js']
     .map((f) => fs.readFileSync(path.join(TOOLS, f), 'utf8'))].join('\0'));
   const msha = modelSha(MODEL, CACHE);
-  const savedDir = (root) => { const tk = treeKey(root); return tk ? path.join(CACHE, 'replays', sha1(`${tk}|${hk}|${msha}|${CODEC}`).slice(0, 16)) : null; };
+  const savedDir = (root) => { const tk = treeKey(root); return tk ? path.join(CACHE, 'replays', sha1(`${tk}|${hk}|${msha}|${CODEC}|${process.env.VF_SW_CFG || ''}`).slice(0, 16)) : null; };
   const roots = { base, cand };
   const sameTree = treeKey(base) && treeKey(base) === treeKey(cand) && !flag('no-reuse');
   const jkey = (side, j) => `${side}/${j.suite}/${j.id}`;
@@ -602,7 +602,7 @@ async function check() {
     const resultFile = (root) => {
       const tk = treeKey(root);
       const ok = !bad.length && !flag('no-reuse');
-      return tk && ok ? path.join(CACHE, 'results', `${tk.slice(0, 12)}-${scoreKey.slice(0, 8)}`, `${s}-${sha1(sj.map((j) => j.id).sort().join(',')).slice(0, 8)}.json`) : null;
+      return tk && ok ? path.join(CACHE, 'results', `${tk.slice(0, 12)}-${scoreKey.slice(0, 8)}-${sha1(`${msha}|${CODEC}|${process.env.VF_SW_CFG || ''}`).slice(0, 8)}`, `${s}-${sha1(sj.map((j) => j.id).sort().join(',')).slice(0, 8)}.json`) : null;
     };
     const scoreSide = (root, dir, label) => {
       const f = resultFile(root);
@@ -697,7 +697,7 @@ async function check() {
   process.exitCode = allPass ? 0 : 1;
 }
 
-// vf-check cache push|pull: sync the local emissions cache with the shared Azure copy (remote-cache.js).
+// vf-check cache push|pull: sync the local emissions cache with the shared Hugging Face copy (remote-cache.js).
 async function cacheCmd(what) {
   const remote = require('./remote-cache');
   const suites = (arg('suites', DEFAULT_SUITES.join(','))).split(',');

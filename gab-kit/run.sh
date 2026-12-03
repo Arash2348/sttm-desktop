@@ -20,8 +20,9 @@ if [ "$CFG" = "default" ]; then unset VF_SW_CFG; else export VF_SW_CFG="$(cat "$
 export VF_EMIS_CODEC=q16 VF_EMIS_CACHE=${VF_EMIS_CACHE:-$HOME/gab-cache}
 export VF_GAB_DATA=${VF_GAB_DATA:-$ROOT/research/level2-dataset} VF_MAIN_REPO=${VF_MAIN_REPO:-$ROOT}
 export VF_BENCHMARK=${VF_BENCHMARK:-$HOME/personal/vf-benchmark}
-# local only: never pull from or push to the shared Azure cache; one model job at a time
-export VF_FILL_LOCAL=1 VF_NO_EMIS_PULL=1 VF_RECORD_JOBS=1 VF_REPLAY_MAX=${VF_REPLAY_MAX:-2} VF_REPLAY_SLOTS=${VF_REPLAY_SLOTS:-2} VF_MIN_FREE_GB=${VF_MIN_FREE_GB:-3}
+# the shared cache (HF dataset, folder bench-cache/) is pulled first, so a clip already there is not recorded again;
+# what this run records stays local (--no-push below); one model job at a time
+export VF_RECORD_JOBS=1 VF_REPLAY_MAX=${VF_REPLAY_MAX:-2} VF_REPLAY_SLOTS=${VF_REPLAY_SLOTS:-2} VF_MIN_FREE_GB=${VF_MIN_FREE_GB:-3}
 export VF_SPLIT=${VF_SPLIT:-dev}
 SETS=${SETS:-hard,akhand,main}; OUT=${GAB_RUNS:-$HOME/gab-runs}/$LABEL; mkdir -p "$OUT" "$VF_EMIS_CACHE"
 echo "${VF_SW_CFG:-default}" > "$OUT/cfg.json"

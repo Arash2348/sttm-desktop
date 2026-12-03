@@ -12,9 +12,9 @@
  *   Speech model: VF_SPEECH_MODEL=<model pack folder> (model.json; see engine/speech-model.js) runs that CTC model in
  *   every command (cache keyed per model); unset = the built-in Karanbir model (MODEL env overrides its path).
  *   gab slowpc <A> <B> [--clips rehras,kh04,ytasa1] [--speeds 0.5,0.7,0.9,1.2] [--jobs N]  -> simulated slow-PC sweep
- *   gab pull [--split ...]                                 -> fetch every locally missing / partial cache entry from Azure
- *   gab fill [--root <build>] [--tier smoke|full] [--plan] [--no-push]      -> pull from Azure, then record (model) only what is in
- *                                                             neither place, then push it to Azure
+ *   gab pull [--split ...]                                 -> fetch every locally missing / partial cache entry from the Hugging Face cache
+ *   gab fill [--root <build>] [--tier smoke|full] [--plan] [--no-push]      -> pull from the Hugging Face cache, then record (model) only what is in
+ *                                                             neither place, then push it to the Hugging Face cache
  *   gab ingest [--dry-run] [--push]                       -> pull new Jaspal recordings, rebuild the manifest, fill plan
  *   gab publish <main scorecard.json> --hard <hard scorecard.json> --name "<build name>"  -> one row (both tiers) on the
  *                                                             leaderboard Space + the dataset card's short table
@@ -27,7 +27,7 @@
  *
  * <build> = an app worktree path, or a git rev of ~/personal/sttm-desktop (`upstream` = khalis/experimental-release);
  * a rev gets a detached worktree under <cache>/worktrees/<sha12> (same place vf-check uses).
- * Cache rule (every command): an entry missing locally is pulled from the shared Azure bench-cache first; the model
+ * Cache rule (every command): an entry missing locally is pulled from the shared Hugging Face cache (remote-cache.js) first; the model
  * runs only for entries missing in BOTH places (gab fill, under the bench lock, nice 19). gab run / compare never
  * run the model: a clip missing in both places is listed as "not run (needs gab fill)".
  * `gab hard <build>` = `gab run <build> --set hard`; `gab hard compare A B` = `gab compare A B --set hard`; `gab akhand ...` likewise.
@@ -207,7 +207,7 @@ function select({ tier = arg('tier', 'smoke'), folders = arg('folders'), set = g
   return { man, rows, jobs, notRun, tier, split: arg('split', 'dev'), set };
 }
 
-// ---------------------------------------------------------------- cache (Azure first) -
+// ---------------------------------------------------------------- cache (shared HF cache first) -
 const msha12 = () => modelSha(MODEL, CACHE).slice(0, 12);
 const entryDir = (id) => path.join(CACHE, `${msha12()}-${CODEC}`, id);
 const cachedLocally = (id) => fs.existsSync(path.join(entryDir(id), 'index.jsonl')) && fs.existsSync(path.join(entryDir(id), 'emis.bin'));
@@ -215,19 +215,18 @@ function freeBytes(dir) {
   const out = sh('df', ['-k', dir]).split('\n').pop().trim().split(/\s+/);
   return Number(out[3]) * 1024;
 }
-// Pull every entry that is missing locally (thorough: also partial ones) from the shared Azure bench-cache.
+// Pull every entry that is missing locally (thorough: also partial ones) from the shared Hugging Face cache (remote-cache.js).
 // Returns the ids still missing in both places (= need the model).
 async function pullMissing(clips, { thorough = false, say = console.log } = {}) {
   // VF_NO_EMIS_PULL=1 (cloud-gab): the builds' replays come from the shared results cache (results-sync.js pull), so
   // the model output is not fetched; a build that does need a replay then reports a cache miss = INCOMPLETE, never PASS
-  if (process.env.VF_FILL_LOCAL === '1') return clips.filter((c) => fs.existsSync(c.wav) && !cachedLocally(c.id)).map((c) => c.id);
   if (process.env.VF_NO_EMIS_PULL === '1') return [];
   const uniq = [...new Map(clips.map((c) => [c.id, { id: c.id, wav: c.wav }])).values()].filter((c) => fs.existsSync(c.wav));
   const todo = thorough ? uniq : uniq.filter((c) => !cachedLocally(c.id));
   if (!todo.length) return [];
   const remote = require('./remote-cache');
   let listing;
-  try { listing = await remote.list(); } catch (e) { say(`(Azure bench-cache not reachable: ${remote.redact(e.message).slice(0, 120)}); ${todo.filter((c) => !cachedLocally(c.id)).length} entries missing locally`); return todo.filter((c) => !cachedLocally(c.id)).map((c) => c.id); }
+  try { listing = await remote.list(); } catch (e) { say(`(the shared Hugging Face cache is not reachable: ${remote.redact(e.message).slice(0, 120)}); ${todo.filter((c) => !cachedLocally(c.id)).length} entries missing locally`); return todo.filter((c) => !cachedLocally(c.id)).map((c) => c.id); }
   let need = 0;
   for (const c of todo) {
     const k = `${remote.PREFIX}/${msha12()}/${CODEC}/${remote.audioSha(c.wav)}`;
@@ -240,12 +239,12 @@ async function pullMissing(clips, { thorough = false, say = console.log } = {}) 
     // not enough disk: pull nothing and say so; the clips stay 'not in the local cache' (listed as not run), so a
     // run on the other clips still works (never a half-filled disk; the Mac hit 0 bytes free once, Oct 13 2026)
     if (free - need < MIN_FREE_GB * 1e9) {
-      say(`NOT pulling ${(need / 1e9).toFixed(1)} GB from Azure: it would leave < ${MIN_FREE_GB} GB free (free ${(free / 1e9).toFixed(1)} GB); free disk space, then gab pull. These clips are not run.`);
+      say(`NOT pulling ${(need / 1e9).toFixed(1)} GB from Hugging Face: it would leave < ${MIN_FREE_GB} GB free (free ${(free / 1e9).toFixed(1)} GB); free disk space, then gab pull. These clips are not run.`);
       return todo.filter((c) => !cachedLocally(c.id)).map((c) => c.id);
     }
-    say(`pulling ${(need / 1e6).toFixed(0)} MB of cache entries from Azure bench-cache ...`);
+    say(`pulling ${(need / 1e6).toFixed(0)} MB of cache entries from Hugging Face ...`);
     const r = await remote.pull({ root: CACHE, model: msha12(), codec: CODEC, clips: todo, log: () => {} });
-    say(`pulled ${r.pulled} entries (${(r.bytes / 1e6).toFixed(0)} MB) from Azure`);
+    say(`pulled ${r.pulled} entries (${(r.bytes / 1e6).toFixed(0)} MB) from Hugging Face`);
   }
   return todo.filter((c) => !cachedLocally(c.id)).map((c) => c.id);
 }
@@ -332,9 +331,9 @@ async function prepare(builds, label) {
   for (const b of builds) console.log(`  build ${b.root} @ ${b.commit}${b.dirty ? ' (uncommitted edits)' : ''}`);
   console.log(`  model output: ${/-x86$/.test(CODEC) ? 'x86 reference' : 'NOT the x86 reference'} (codec ${CODEC})`);
   const missingBoth = await pullMissing(sel.jobs);
-  if (missingBoth.length) console.log(`  ${missingBoth.length} clips are in neither the local nor the Azure cache (not run; record them with gab fill): ${missingBoth.join(' ')}`);
+  if (missingBoth.length) console.log(`  ${missingBoth.length} clips are in neither the local nor the Hugging Face cache (not run; record them with gab fill): ${missingBoth.join(' ')}`);
   const jobs = sel.jobs.filter((j) => !missingBoth.includes(j.id));
-  for (const id of missingBoth) { const j = sel.jobs.find((x) => x.id === id); sel.notRun.push({ id: j.row.id, folder: j.row.content_folder, why: 'not in the local or Azure cache (gab fill)' }); }
+  for (const id of missingBoth) { const j = sel.jobs.find((x) => x.id === id); sel.notRun.push({ id: j.row.id, folder: j.row.content_folder, why: 'not in the local or Hugging Face cache (gab fill)' }); }
   return { t0, sel: { ...sel, jobs }, out, missingBoth };
 }
 
@@ -432,7 +431,7 @@ async function cmdSlowpc() {
   const wavOf = (c) => { const id = c === 'rehras' ? 'rt11_rehras' : c.split(':')[0]; const f = fs.existsSync(path.join(CLIPS, `${id}.wav`)) ? `${id}.wav` : fs.readdirSync(CLIPS).find((x) => x.startsWith(`${id}_`) && x.endsWith('.wav')); return f ? { id: path.basename(f, '.wav'), wav: path.join(CLIPS, f) } : null; };
   const need = clips.map(wavOf).filter(Boolean);
   const missingBoth = await pullMissing(need);
-  if (missingBoth.length) console.log(`(not in the local or Azure cache: ${missingBoth.join(' ')}; their cells need --fill)`);
+  if (missingBoth.length) console.log(`(not in the local or Hugging Face cache: ${missingBoth.join(' ')}; their cells need --fill)`);
   const name = (b, d) => (arg(d) || path.basename(b.root)).replace(/[=,]/g, '-');
   const args = ['sim-sweep.js', '--builds', `${name(A, 'name-a')}=${A.root},${name(B, 'name-b')}=${B.root}`, '--clips', clips.join(',')];
   for (const k of ['speeds', 'jobs', 'keep', 'sim-js-ms']) if (arg(k)) args.push(`--${k}`, arg(k));
@@ -450,13 +449,13 @@ async function cmdPull() {
 }
 
 async function cmdFill() {
-  // every manifest clip with a runner, all splits: pull from Azure first (thorough), then the model only for the rest
+  // every manifest clip with a runner, all splits: pull from the Hugging Face cache first (thorough), then the model only for the rest
   process.argv.push('--split', 'train,dev,test');
   argv.push('--split', 'train,dev,test');
   // --tier smoke: the smoke clips of the chosen GAB set (--set, default main); default: every clip of every set
   const sel = arg('tier') ? select({ tier: arg('tier') }) : select({ tier: 'full', set: 'all' });
   const left = await pullMissing(sel.jobs, { thorough: true });
-  console.log(`fill: ${sel.jobs.length} manifest clips with a runner; ${left.length} in neither the local nor the Azure cache`);
+  console.log(`fill: ${sel.jobs.length} manifest clips with a runner; ${left.length} in neither the local nor the Hugging Face cache`);
   if (!left.length) return;
   const root = resolveBuild(arg('root', 'upstream')).root;
   const suites = [...new Set(sel.jobs.filter((j) => left.includes(j.id)).map((j) => j.suite))];
@@ -481,7 +480,7 @@ async function cmdIngest() {
   const added = after.rows.filter((x) => !old.has(x.id));
   console.log(`manifest ${before.sha} -> ${after.sha}: ${added.length} new clips${added.length ? ` (${added.map((x) => `${x.id.split('_')[0]} ${x.split}`).join(', ')})` : ''}`);
   if (flag('push')) { r = await runNode(['hf-ingest.js', '--push-benchmark']); process.exitCode = r.code; }
-  console.log('next: gab fill --plan   (pulls from Azure, lists what still needs the model)');
+  console.log('next: gab fill --plan   (pulls from the Hugging Face cache, lists what still needs the model)');
 }
 
 const commands = { run: cmdRun, compare: cmdCompare, slowpc: cmdSlowpc, pull: cmdPull, fill: cmdFill, ingest: cmdIngest,
