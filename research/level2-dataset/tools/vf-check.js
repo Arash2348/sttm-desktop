@@ -697,7 +697,7 @@ async function check() {
   process.exitCode = allPass ? 0 : 1;
 }
 
-// vf-check cache push|pull: sync the local emissions cache with the shared Azure copy (remote-cache.js).
+// vf-check cache push|pull: sync the local emissions cache with the shared Hugging Face copy (remote-cache.js).
 async function cacheCmd(what) {
   const remote = require('./remote-cache');
   const suites = (arg('suites', DEFAULT_SUITES.join(','))).split(',');

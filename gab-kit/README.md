@@ -31,8 +31,12 @@ the clip lists and the follower setting ("X3") used in the Nov 28-29 Sravaani v2
    `<SikhiToTheMax user data>/voice-follow/model.int8.onnx` (turn Voice Follow on once in the app so it downloads), or
    set `MODEL=<path to that onnx>`.
 
-Not needed: Azure or any token other than Hugging Face read access. `run.sh` records model output locally
-(`VF_FILL_LOCAL=1`) and never uploads.
+Not needed: Azure or any token other than Hugging Face read access.
+
+The shared cache of recorded model output lives in the same dataset, folder `bench-cache/` (override the repo with
+`VF_EMIS_REPO`). `run.sh` pulls from it first, so a clip another run already recorded is never recorded again; only
+clips missing there are recorded locally. `run.sh` never uploads. To share what you recorded (needs a token with write
+access in `HF_TOKEN` or `~/.vf-hf-token`, and python3 with `huggingface_hub`): `node research/level2-dataset/tools/vf-check.js cache push`.
 
 ## Run
 
