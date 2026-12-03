@@ -1,0 +1,33 @@
+name: cpu-ab
+on:
+  push:
+    branches: [cpu-ab-ci]
+  workflow_dispatch:
+jobs:
+  ab:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+      - name: Install onnxruntime-node only
+        shell: bash
+        run: mkdir ort && cd ort && npm init -y >/dev/null && npm install onnxruntime-node@1.29.0 --no-audit --no-fund && cd .. && mv ort/node_modules ./node_modules
+      - name: Download both speech models (public Hugging Face)
+        shell: bash
+        run: |
+          curl -sL -o shipped.onnx "https://huggingface.co/karansea/indicconformer-stt-pa-ctc-shabad-preview/resolve/main/model.int8.onnx?download=true"
+          curl -sL -o v2.onnx "https://huggingface.co/jssaluja/sggs-asr-sravaani-v2-onnx/resolve/main/sggs-asr-sravaani-v2.int8.onnx?download=true"
+          ls -la shipped.onnx v2.onnx
+      - name: A/B per-window cost (2 and 4 threads, twice)
+        shell: bash
+        run: for r in 1 2; do for t in 2 4; do node research/hwcheck/cpu-ab.js shipped.onnx v2.onnx noise $t | tee -a ab-${{ matrix.os }}.txt; done; done; node -e "const o=require('os');console.log(o.cpus()[0].model, o.cpus().length, (o.totalmem()/1e9).toFixed(1)+' GB')" | tee -a ab-${{ matrix.os }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ab-${{ matrix.os }}
+          path: ab-${{ matrix.os }}.txt
