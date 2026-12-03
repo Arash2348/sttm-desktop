@@ -15,6 +15,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 18
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Install onnxruntime-node only
         shell: bash
         run: mkdir ort && cd ort && npm init -y >/dev/null && npm install onnxruntime-node@1.29.0 --no-audit --no-fund && cd .. && mv ort/node_modules ./node_modules
@@ -23,10 +26,15 @@ jobs:
         run: |
           curl -sL -o shipped.onnx "https://huggingface.co/karansea/indicconformer-stt-pa-ctc-shabad-preview/resolve/main/model.int8.onnx?download=true"
           curl -sL -o v2.onnx "https://huggingface.co/jssaluja/sggs-asr-sravaani-v2-onnx/resolve/main/sggs-asr-sravaani-v2.int8.onnx?download=true"
-          ls -la shipped.onnx v2.onnx
+      - name: Build v2-pw8 (pointwise convs to int8)
+        shell: bash
+        run: pip install -q onnx==1.19.0 onnxruntime==1.23.2 numpy && python research/hwcheck/pw_int8.py v2.onnx mid.onnx pw8.onnx && rm mid.onnx && ls -la shipped.onnx v2.onnx pw8.onnx
       - name: A/B per-window cost (2 and 4 threads, twice)
         shell: bash
-        run: for r in 1 2; do for t in 2 4; do node research/hwcheck/cpu-ab.js shipped.onnx v2.onnx noise $t | tee -a ab-${{ matrix.os }}.txt; done; done; node -e "const o=require('os');console.log(o.cpus()[0].model, o.cpus().length, (o.totalmem()/1e9).toFixed(1)+' GB')" | tee -a ab-${{ matrix.os }}.txt
+        run: |
+          for r in 1 2; do for t in 2 4; do node research/hwcheck/cpu-ab.js shipped.onnx pw8.onnx noise $t | tee -a ab-${{ matrix.os }}.txt; done; done
+          for t in 2; do node research/hwcheck/cpu-ab.js v2.onnx pw8.onnx noise $t | tee -a ab-${{ matrix.os }}.txt; done
+          node -e "const o=require('os');console.log(o.cpus()[0].model, o.cpus().length, (o.totalmem()/1e9).toFixed(1)+' GB')" | tee -a ab-${{ matrix.os }}.txt
       - uses: actions/upload-artifact@v4
         with:
           name: ab-${{ matrix.os }}
