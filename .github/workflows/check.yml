@@ -8,9 +8,10 @@ jobs:
   check:
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
-        os: [macos-15, macos-26]
-        case: [stable-only, exp-only, stable-then-exp, stable-then-exp-resigned, stable-then-exp-fixed]
+        os: [macos-26, macos-15]
+        case: [stable-then-exp-fixed, stable-then-exp-resigned, upgrade-to-fixed, stable-then-exp]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:

@@ -43,11 +43,12 @@ case $CASE in stable-only) exit 0;; esac
 get SikhiToTheMax-9.3.3-experimental.26-mac-arm64.zip "eFyL8XK2M0Bt5GYinYvFYy8+CHTdpeCdum+qA5R4oXyHl1Ex2UjPCbKMjr4n32ZD8KWR5CW6qaS9vHbCnCWCig=="
 sudo chown -R "$(whoami)" "/Applications/$EXP.app"
 A="/Applications/$EXP.app"
+[ "$CASE" = upgrade-to-fixed ] && probe "$EXP" expold
 codesign -d --entitlements :- "$A" > /tmp/ent.plist 2>/dev/null
-if [ "$CASE" = stable-then-exp-fixed ]; then
+case $CASE in stable-then-exp-fixed|upgrade-to-fixed)
   node -e "require('$HERE/after-pack-mac-uuid.js').default({electronPlatformName:'darwin',arch:3,appOutDir:'/Applications',packager:{appInfo:{productFilename:'$EXP',id:'org.khalisfoundation.sttm.experimental',version:'9.3.3-experimental.26'}}})"
   plutil -insert NSLocalNetworkUsageDescription -string "STTM uses the local network to find and cast to Chromecasts, and so a phone on the same Wi-Fi can be the microphone for Voice Autopilot" "$A/Contents/Info.plist"
-  plutil -insert NSBonjourServices -json '["_googlecast._tcp"]' "$A/Contents/Info.plist"
-fi
-case $CASE in stable-then-exp-resigned|stable-then-exp-fixed) codesign -f -s - --options runtime --entitlements /tmp/ent.plist "$A";; esac
+  plutil -insert NSBonjourServices -json '["_googlecast._tcp"]' "$A/Contents/Info.plist";;
+esac
+case $CASE in stable-then-exp-resigned|stable-then-exp-fixed|upgrade-to-fixed) codesign -f -s - --options runtime --entitlements /tmp/ent.plist "$A";; esac
 probe "$EXP" exp
