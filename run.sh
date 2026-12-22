@@ -1,0 +1,53 @@
+#!/bin/bash
+# usage: run.sh <case>   stable-only | exp-only | stable-then-exp | stable-then-exp-resigned | stable-then-exp-fixed
+set -u
+CASE=$1; HERE=$(cd "$(dirname "$0")" && pwd); O=$HERE/out; mkdir -p "$O"
+S=https://sttm-releases.s3.us-west-2.amazonaws.com/mac-arm64
+sw_vers; csrutil status; whoami
+GW=$(route -n get default | awk '/gateway/{print $2}'); echo "router $GW"
+get() { # url sha512(base64)
+  curl -sSfL -o /tmp/a.zip "$S/$1"
+  [ "$(openssl dgst -sha512 -binary /tmp/a.zip | base64 | tr -d '\n')" = "$2" ] && echo "sha512 ok $1" || { echo "sha512 MISMATCH"; exit 1; }
+  sudo ditto -xk /tmp/a.zip /Applications; rm /tmp/a.zip; }
+state() { # what macOS has recorded for local network access: names, bundle ids, UUIDs
+  echo "--- state: $1"
+  sudo plutil -p /Library/Preferences/com.apple.networkextension.plist 2>/dev/null | grep -iE "sttm|sikhi|4c4c442a|MulticastPreference|DenyMulticast" | sort | uniq -c
+  sudo cp /Library/Preferences/com.apple.networkextension*.plist "$O/" 2>/dev/null; sudo chmod -R a+r "$O"
+  for f in "$O"/com.apple.networkextension*.plist; do [ -f "$f" ] && cp "$f" "$O/$1-$(basename "$f")"; done; }
+allow() { osascript -e 'tell application "System Events"
+ set r to ""
+ repeat with p in {"UserNotificationCenter","CoreServicesUIAgent"}
+  if exists process p then
+   repeat with w in windows of process p
+    try
+     set r to r & p & ": " & (value of static texts of w as text) & " | buttons: " & (name of buttons of w as text) & linefeed
+     if exists button "Allow" of w then click button "Allow" of w
+    end try
+   end repeat
+  end if
+ end repeat
+ return r
+end tell' 2>&1; }
+probe() { # app-name tag
+  local A="/Applications/$1.app"; echo "=== $2: $1"
+  dwarfdump --uuid "$A/Contents/MacOS/$1"; codesign -dv "$A" 2>&1 | grep -E "^Identifier|^Signature|^TeamIdentifier"; codesign --verify --strict "$A" && echo "signature valid"
+  rm -f /tmp/$2.log
+  open -n -a "$A" --env ELECTRON_RUN_AS_NODE=1 --args "$HERE/probe.js" "/tmp/$2.log" "$GW"
+  sleep 9; screencapture -x "$O/$2-prompt.png"; echo "prompt on screen: $(allow)"
+  sleep 24; screencapture -x "$O/$2-after.png"
+  cat /tmp/$2.log | cut -d' ' -f2- ; cp /tmp/$2.log "$O/"; state "$2"; }
+STABLE=SikhiToTheMax; EXP="SikhiToTheMax Experimental"
+state before
+case $CASE in exp-only) ;; *) get SikhiToTheMax-9.3.3-mac-arm64.zip "wpVDUbMdSqIfFnWTmrMHTY9zp1hw1jfVL6ktsDjEaFKuXK8iFjG7fczKqn6JPwhANA7E5PMta8ixGB3xBdiyDg=="; probe "$STABLE" stable;; esac
+case $CASE in stable-only) exit 0;; esac
+get SikhiToTheMax-9.3.3-experimental.26-mac-arm64.zip "eFyL8XK2M0Bt5GYinYvFYy8+CHTdpeCdum+qA5R4oXyHl1Ex2UjPCbKMjr4n32ZD8KWR5CW6qaS9vHbCnCWCig=="
+sudo chown -R "$(whoami)" "/Applications/$EXP.app"
+A="/Applications/$EXP.app"
+codesign -d --entitlements :- "$A" > /tmp/ent.plist 2>/dev/null
+if [ "$CASE" = stable-then-exp-fixed ]; then
+  node -e "require('$HERE/after-pack-mac-uuid.js').default({electronPlatformName:'darwin',arch:3,appOutDir:'/Applications',packager:{appInfo:{productFilename:'$EXP',id:'org.khalisfoundation.sttm.experimental',version:'9.3.3-experimental.26'}}})"
+  plutil -insert NSLocalNetworkUsageDescription -string "STTM uses the local network to find and cast to Chromecasts, and so a phone on the same Wi-Fi can be the microphone for Voice Autopilot" "$A/Contents/Info.plist"
+  plutil -insert NSBonjourServices -json '["_googlecast._tcp"]' "$A/Contents/Info.plist"
+fi
+case $CASE in stable-then-exp-resigned|stable-then-exp-fixed) codesign -f -s - --options runtime --entitlements /tmp/ent.plist "$A";; esac
+probe "$EXP" exp
