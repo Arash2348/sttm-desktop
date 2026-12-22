@@ -44,11 +44,25 @@ get SikhiToTheMax-9.3.3-experimental.26-mac-arm64.zip "eFyL8XK2M0Bt5GYinYvFYy8+C
 sudo chown -R "$(whoami)" "/Applications/$EXP.app"
 A="/Applications/$EXP.app"
 [ "$CASE" = upgrade-to-fixed ] && probe "$EXP" expold
+OLD=$A; mkdir -p /tmp/new; ditto "$OLD" "/tmp/new/$EXP.app"; A="/tmp/new/$EXP.app"
 codesign -d --entitlements :- "$A" > /tmp/ent.plist 2>/dev/null
 case $CASE in stable-then-exp-fixed|upgrade-to-fixed)
-  node -e "require('$HERE/after-pack-mac-uuid.js').default({electronPlatformName:'darwin',arch:3,appOutDir:'/Applications',packager:{appInfo:{productFilename:'$EXP',id:'org.khalisfoundation.sttm.experimental',version:'9.3.3-experimental.26'}}})"
+  node -e "require('$HERE/after-pack-mac-uuid.js').default({electronPlatformName:'darwin',arch:3,appOutDir:'/tmp/new',packager:{appInfo:{productFilename:'$EXP',id:'org.khalisfoundation.sttm.experimental',version:'9.3.3-experimental.26'}}})"
   plutil -insert NSLocalNetworkUsageDescription -string "STTM uses the local network to find and cast to Chromecasts, and so a phone on the same Wi-Fi can be the microphone for Voice Autopilot" "$A/Contents/Info.plist"
   plutil -insert NSBonjourServices -json '["_googlecast._tcp"]' "$A/Contents/Info.plist";;
 esac
 case $CASE in stable-then-exp-resigned|stable-then-exp-fixed|upgrade-to-fixed) codesign -f -s - --options runtime --entitlements /tmp/ent.plist "$A";; esac
-probe "$EXP" exp
+sudo rm -rf "$OLD"; mv "$A" "$OLD"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$OLD"
+ids() { echo "ids macOS holds:"; sudo plutil -convert json -o - /Library/Preferences/com.apple.networkextension.uuidcache.plist >/dev/null 2>&1; sudo python3 - <<'P'
+import plistlib,uuid
+p=plistlib.load(open('/Library/Preferences/com.apple.networkextension.uuidcache.plist','rb'))
+for k,v in p.get('uuid-mappings',{}).items():
+    if 'sttm' in k: print('  ',k,[str(uuid.UUID(bytes=x)) if isinstance(x,bytes) else x for x in (v if isinstance(v,list) else [v])])
+P
+}
+probe "$EXP" exp; ids
+probe "$EXP" exp-reopened; ids
+sudo killall nehelper nesessionmanager cfprefsd; sleep 5
+probe "$EXP" exp-after-service-restart; ids
+sudo ls -la /Library/Preferences | grep networkextension
