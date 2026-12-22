@@ -11,7 +11,7 @@ jobs:
       max-parallel: 2
       matrix:
         os: [macos-26, macos-15]
-        case: [upgrade-to-fixed]
+        case: [next-new-id, next-same-id]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:

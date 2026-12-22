@@ -46,12 +46,12 @@ A="/Applications/$EXP.app"
 [ "$CASE" = upgrade-to-fixed ] && probe "$EXP" expold
 OLD=$A; mkdir -p /tmp/new; ditto "$OLD" "/tmp/new/$EXP.app"; A="/tmp/new/$EXP.app"
 codesign -d --entitlements :- "$A" > /tmp/ent.plist 2>/dev/null
-case $CASE in stable-then-exp-fixed|upgrade-to-fixed)
+case $CASE in stable-then-exp-fixed|upgrade-to-fixed|next-new-id|next-same-id)
   node -e "require('$HERE/after-pack-mac-uuid.js').default({electronPlatformName:'darwin',arch:3,appOutDir:'/tmp/new',packager:{appInfo:{productFilename:'$EXP',id:'org.khalisfoundation.sttm.experimental',version:'9.3.3-experimental.26'}}})"
   plutil -insert NSLocalNetworkUsageDescription -string "STTM uses the local network to find and cast to Chromecasts, and so a phone on the same Wi-Fi can be the microphone for Voice Autopilot" "$A/Contents/Info.plist"
   plutil -insert NSBonjourServices -json '["_googlecast._tcp"]' "$A/Contents/Info.plist";;
 esac
-case $CASE in stable-then-exp-resigned|stable-then-exp-fixed|upgrade-to-fixed) codesign -f -s - --options runtime --entitlements /tmp/ent.plist "$A";; esac
+case $CASE in stable-then-exp-resigned|stable-then-exp-fixed|upgrade-to-fixed|next-new-id|next-same-id) codesign -f -s - --options runtime --entitlements /tmp/ent.plist "$A";; esac
 sudo rm -rf "$OLD"; mv "$A" "$OLD"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$OLD"
 ids() { echo "ids macOS holds:"; sudo plutil -convert json -o - /Library/Preferences/com.apple.networkextension.uuidcache.plist >/dev/null 2>&1; sudo python3 - <<'P'
@@ -63,6 +63,17 @@ P
 }
 probe "$EXP" exp; ids
 probe "$EXP" exp-reopened; ids
+case $CASE in next-*) # a later update of an app that is already fixed and allowed
+  mkdir -p /tmp/next; A="/tmp/next/$EXP.app"; ditto "$OLD" "$A"
+  plutil -replace CFBundleShortVersionString -string 9.3.3-experimental.27 "$A/Contents/Info.plist"
+  plutil -replace CFBundleVersion -string 9.3.3-experimental.27 "$A/Contents/Info.plist"
+  [ "$CASE" = next-new-id ] && node -e "require('$HERE/after-pack-mac-uuid.js').default({electronPlatformName:'darwin',arch:3,appOutDir:'/tmp/next',packager:{appInfo:{productFilename:'$EXP',id:'org.khalisfoundation.sttm.experimental',version:'9.3.3-experimental.27'}}})"
+  codesign -f -s - --options runtime --entitlements /tmp/ent.plist "$A"
+  sudo rm -rf "$OLD"; mv "$A" "$OLD"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$OLD"
+  probe "$EXP" next; ids
+  probe "$EXP" next-reopened; ids
+  exit 0;; esac
 sudo killall nehelper nesessionmanager cfprefsd; sleep 5
 probe "$EXP" exp-after-service-restart; ids
 # further ways to clear an old id, each tried only if searches are still blocked
