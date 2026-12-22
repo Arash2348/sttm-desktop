@@ -65,4 +65,14 @@ probe "$EXP" exp; ids
 probe "$EXP" exp-reopened; ids
 sudo killall nehelper nesessionmanager cfprefsd; sleep 5
 probe "$EXP" exp-after-service-restart; ids
+# further ways to clear an old id, each tried only if searches are still blocked
+blocked() { ! tail -1 "/tmp/$1.log" | grep -q sent; }
+if blocked exp-after-service-restart; then
+  ditto "$OLD" "/tmp/keep/$EXP.app"; sudo rm -rf "$OLD"; sleep 5; ditto "/tmp/keep/$EXP.app" "$OLD"
+  probe "$EXP" exp-reinstalled; ids
+  if blocked exp-reinstalled; then
+    sudo mv /Library/Preferences/com.apple.networkextension.uuidcache.plist /tmp/; sudo killall cfprefsd nehelper nesessionmanager; sleep 5
+    probe "$EXP" exp-after-cache-reset; ids
+  fi
+fi
 sudo ls -la /Library/Preferences | grep networkextension
