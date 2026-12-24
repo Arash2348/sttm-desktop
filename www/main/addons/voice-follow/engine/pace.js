@@ -198,7 +198,7 @@ function hopS(kind, ownHopS, winS) {
 // 505 ms -> 1.5 s, each the best schedule measured at that speed. The line followers then run
 // every 0.375 s (same Shabads found as rec / 2, but line lag at i9 level: 3.5-4.3 s vs 5.8 s).
 // Every window still overlaps its neighbours. Whether a computer is paced is decided once, from
-// the startup self-test: at 250 ms per 4 s pass or faster (e.g. Renton's Ryzen 9, 132-200 ms)
+// the startup self-test: at 200 ms per 4 s pass or faster (KIRTAN_PACE_MIN_MS; e.g. Renton's Ryzen 9)
 // it keeps exactly today's schedule for the whole session, even while it falls behind or runs
 // slower under load. Only computers the self-test classes slow get the paced schedule, and on
 // those a live guard adds 0.25 s to the recognizer when the kirtan audio backlog stays above
@@ -240,7 +240,10 @@ const searchHopS = (ms, winArg = SEARCH_WINDOW_S) => {
 // (Oct 25-Nov 7), so it must stay on today's schedule with a margin; at 180 ms it would have been
 // paced in 3 sessions (and was, in the sim at 0.9x: 185 ms). PCs paced at 250: i3-5005U,
 // i7-2600, i5-4200U, i7-4770K, i7-7500U, and some i7-1255U / i7-11370H sessions.
-const KIRTAN_PACE_MIN_MS = 250;
+// With Zipformer v1 the same computers take about 0.7x as long (Renton about 92-140 ms), and one between 200
+// and 250 ms still needs the pace: in the app at 235-240 ms, one Train clip was found in 0 of 3 runs without
+// it and in 3 of 3 with it (33-36 s); a second clip was found either way (Dec 24 2026).
+const KIRTAN_PACE_MIN_MS = 200;
 // ...and only up to 450 ms: at ~505 ms (sim 0.33, i5-6400 class) Japji was lost (100 -> 32) and
 // Paath must hold, so the slowest PCs keep today's schedule until that is solved.
 // VF_KIRTAN_PACE_MAX_MS overrides it for benchmarks.
